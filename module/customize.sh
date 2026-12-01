@@ -61,7 +61,7 @@ else
   done
   ui_print "! No ko for $(uname -r) (KMI ${KMI:-unknown}). ko/ has: $(ls "$MODPATH/ko" | tr '\n' ' ')"
   ui_print "! A build for another KMI will not load, and forcing it in can crash or bootloop the"
-  ui_print "! device. Build your own (docs/build.md) and report the device, its KMI and uname -r."
+  ui_print "! device. Build your own (see README.md) and report the device, its KMI and uname -r."
   ui_print "! To try the closest build anyway, unsupported and at your own risk:"
   ui_print "!   su -c 'mv $MODPATH/ko/fgetpriority.ko.try $MODPATH/ko/fgetpriority.ko && reboot'"
 fi
@@ -69,3 +69,10 @@ fi
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 for f in "$MODPATH"/*.sh; do chmod 0755 "$f"; done
 [ -f "$MODPATH/ko/fgetpriority.ko" ] && chmod 0644 "$MODPATH/ko/fgetpriority.ko"
+if [ -f "$MODPATH/fgpctl" ]; then
+  chmod 0755 "$MODPATH/fgpctl"
+else
+  ui_print "! fgpctl is missing; the kernel may load but rules cannot be pushed"
+fi
+ui_print "- Kernel: $(uname -r)"
+ui_print "  The kernel only admits a matching KMI/vermagic; see README for rebuilding."

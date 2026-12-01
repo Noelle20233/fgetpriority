@@ -1,2 +1,12 @@
 ko/
 *.zip
+tools/fgpctl/fgpctl
+tools/fgpctl/*.o
+tests/*.o
+tests/test_match
+tests/test_parse
+tests/test_abi
+module/fgpctl
+dist/
+__pycache__/
+*.pyc

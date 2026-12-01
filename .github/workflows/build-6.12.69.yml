@@ -1,0 +1,274 @@
+name: Build 6.12.69 (android16-6)
+
+# Exact build for a 6.12.69-android16-6 kernel:
+#   - fetch the matching Android common-kernel tag instead of the DDK 6.12.76 tree
+#   - keep GENDWARFKSYMS + DWARF so symbol CRCs match the device GKI build
+#   - build vmlinux for Module.symvers, then build the external fgetpriority module
+#   - verify vermagic and package a device-specific ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      localversion:
+        description: 'Kernel localversion, e.g. -android16-6 or -android16-6-4k'
+        required: true
+        default: '-android16-6'
+        type: string
+      source_tag:
+        description: 'Android common kernel tag'
+        required: true
+        default: 'android16-6.12.69_r00'
+        type: string
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'kernel/**'
+      - 'include/**'
+      - 'module/**'
+      - 'tools/fgpctl/**'
+      - 'tools/package_module.py'
+      - 'tests/**'
+      - '.github/workflows/build-6.12.69.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-6.12.69-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KERNEL_LOCALVERSION: ${{ github.event.inputs.localversion || '-android16-6' }}
+  SOURCE_TAG: ${{ github.event.inputs.source_tag || 'android16-6.12.69_r00' }}
+  # Empty but set: stops scripts/setlocalversion from appending "+".
+  LOCALVERSION: ''
+
+jobs:
+  kernel:
+    name: Build 6.12.69 ko
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    container:
+      image: ghcr.io/ylarod/ddk:android16-6.12-20260828
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Host build tools
+        run: |
+          set -eux
+          if command -v apt-get >/dev/null 2>&1; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              bc bison flex libssl-dev libelf-dev libdw-dev zlib1g-dev dwarves zstd perl git python3
+          fi
+          command -v bison
+          command -v flex
+          command -v llvm-dwarfdump || true
+
+      - name: Fetch exact Android common kernel
+        run: |
+          set -eux
+          SRC="$GITHUB_WORKSPACE/.kernel"
+          rm -rf "$SRC"
+          mkdir -p "$SRC"
+          git -C "$SRC" init -q
+          git -C "$SRC" fetch --depth 1 \
+            https://android.googlesource.com/kernel/common \
+            "refs/tags/${SOURCE_TAG}"
+          git -C "$SRC" checkout -q FETCH_HEAD
+          git -C "$SRC" rev-parse HEAD
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' "$SRC/Makefile"
+          # The git objects are only needed to fetch the tag; the build uses
+          # LOCALVERSION= to avoid setlocalversion's "+" anyway.
+          rm -rf "$SRC/.git"
+
+      - name: Configure GKI-compatible CRC build
+        run: |
+          set -eux
+          SRC="$GITHUB_WORKSPACE/.kernel"
+          OUT="$GITHUB_WORKSPACE/.out"
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+
+          if [ -f /opt/ddk/kdir/android16-6.12/.config ]; then
+            cp /opt/ddk/kdir/android16-6.12/.config "$OUT/.config"
+          else
+            make -C "$SRC" O="$OUT" gki_defconfig
+          fi
+
+          # Only clang is needed from the DDK image; free its 6.12.76 source,
+          # kdir and Rust toolchain so the DWARF build fits on the runner disk.
+          rm -rf /opt/ddk/src /opt/ddk/kdir /opt/ddk/rust || true
+
+          cd "$SRC"
+          scripts/config --file "$OUT/.config" --set-str LOCALVERSION "$KERNEL_LOCALVERSION"
+          scripts/config --file "$OUT/.config" --disable LOCALVERSION_AUTO
+          scripts/config --file "$OUT/.config" --disable WERROR
+          scripts/config --file "$OUT/.config" --disable MODULE_SIG_ALL
+
+          for sym in KASAN KASAN_HW_TAGS KASAN_VMALLOC KASAN_INLINE KASAN_OUTLINE KASAN_GENERIC KASAN_SW_TAGS; do
+            scripts/config --file "$OUT/.config" --disable "$sym"
+          done
+          for sym in RUST RUST_INLINE_HELPERS RUST_OVERFLOW_CHECKS; do
+            scripts/config --file "$OUT/.config" --disable "$sym"
+          done
+          scripts/config --file "$OUT/.config" --disable DEBUG_INFO_BTF
+          scripts/config --file "$OUT/.config" --disable DEBUG_INFO_BTF_MODULES
+
+          # GENDWARFKSYMS needs DWARF; without it modpost falls back to
+          # genksyms and every symbol CRC changes.
+          scripts/config --file "$OUT/.config" --enable DEBUG_INFO
+          scripts/config --file "$OUT/.config" --enable DEBUG_INFO_DWARF5
+          scripts/config --file "$OUT/.config" --enable DEBUG_INFO_COMPRESSED_ZSTD
+          scripts/config --file "$OUT/.config" --enable GENDWARFKSYMS
+          scripts/config --file "$OUT/.config" --enable MODVERSIONS
+          scripts/config --file "$OUT/.config" --enable EXTENDED_MODVERSIONS
+          scripts/config --file "$OUT/.config" --enable BASIC_MODVERSIONS
+
+          make O="$OUT" olddefconfig
+          grep -E '^CONFIG_(LOCALVERSION|GENDWARFKSYMS|DEBUG_INFO|MODVERSIONS|CFI_CLANG|SHADOW_CALL_STACK|KALLSYMS|KPROBES|MODULES)=' "$OUT/.config"
+          grep -q '^# CONFIG_LOCALVERSION_AUTO is not set' "$OUT/.config"
+          for sym in GENDWARFKSYMS DEBUG_INFO MODVERSIONS CFI_CLANG SHADOW_CALL_STACK KALLSYMS_ALL KPROBES USER_NS MODULES; do
+            grep -q "^CONFIG_${sym}=y$" "$OUT/.config" || {
+              echo "required CONFIG_${sym}=y is missing" >&2
+              exit 1
+            }
+          done
+
+      - name: Build vmlinux and Module.symvers
+        run: |
+          set -eux
+          SRC="$GITHUB_WORKSPACE/.kernel"
+          OUT="$GITHUB_WORKSPACE/.out"
+          export PATH="/opt/ddk/clang/clang-r536225/bin:$PATH"
+          export LD_LIBRARY_PATH="/opt/ddk/clang/clang-r536225/lib:${LD_LIBRARY_PATH:-}"
+          export LOCALVERSION=
+          df -h "$GITHUB_WORKSPACE"
+
+          make -C "$SRC" O="$OUT" -j"$(nproc)" vmlinux
+
+          # `make vmlinux` writes vmlinux.symvers. External modules only need
+          # the vmlinux exports in Module.symvers, so avoid building every
+          # configured module unless that file is really absent.
+          if [ ! -s "$OUT/Module.symvers" ]; then
+            if [ -s "$OUT/vmlinux.symvers" ]; then
+              cp "$OUT/vmlinux.symvers" "$OUT/Module.symvers"
+            else
+              make -C "$SRC" O="$OUT" -j"$(nproc)" modules
+            fi
+          fi
+          test -s "$OUT/Module.symvers"
+          grep -E '(misc_register|proc_create_single_data|call_rcu|_printk)' "$OUT/Module.symvers" | head
+
+          KVER="$(make -s -C "$SRC" O="$OUT" kernelversion)"
+          RELEASE="$(cat "$OUT/include/config/kernel.release")"
+          echo "kernelversion=$KVER release=$RELEASE"
+          test "$RELEASE" = "${KVER}${KERNEL_LOCALVERSION}"
+
+          mkdir -p "$GITHUB_WORKSPACE/artifact"
+          cp "$OUT/Module.symvers" "$GITHUB_WORKSPACE/artifact/Module.symvers"
+          printf '%s\n' "$KVER" > "$GITHUB_WORKSPACE/artifact/kver"
+          printf '%s\n' "$RELEASE" > "$GITHUB_WORKSPACE/artifact/release"
+
+      - name: Build fgetpriority against 6.12.69
+        run: |
+          set -eux
+          SRC="$GITHUB_WORKSPACE/.kernel"
+          OUT="$GITHUB_WORKSPACE/.out"
+          export PATH="/opt/ddk/clang/clang-r536225/bin:$PATH"
+          export LD_LIBRARY_PATH="/opt/ddk/clang/clang-r536225/lib:${LD_LIBRARY_PATH:-}"
+          export LOCALVERSION=
+
+          KVER="$(cat "$GITHUB_WORKSPACE/artifact/kver")"
+          EXPECTED="${KVER}${KERNEL_LOCALVERSION}"
+          make -C "$SRC" O="$OUT" M="$GITHUB_WORKSPACE/kernel" \
+            CONFIG_FGETPRIORITY=m modules
+          KO="$GITHUB_WORKSPACE/kernel/fgetpriority.ko"
+          test -f "$KO"
+          llvm-strip -d "$KO"
+          VM="$(strings "$KO" | grep -m1 '^vermagic=')"
+          EXPECTED_VM="vermagic=${EXPECTED}"
+          if grep -q '^CONFIG_SMP=y$' "$OUT/.config"; then
+            EXPECTED_VM="$EXPECTED_VM SMP"
+          fi
+          if grep -q '^CONFIG_PREEMPT_RT=y$' "$OUT/.config"; then
+            EXPECTED_VM="$EXPECTED_VM preempt_rt"
+          elif grep -q '^CONFIG_PREEMPT=y$' "$OUT/.config"; then
+            EXPECTED_VM="$EXPECTED_VM preempt"
+          fi
+          if grep -q '^CONFIG_MODULE_UNLOAD=y$' "$OUT/.config"; then
+            EXPECTED_VM="$EXPECTED_VM mod_unload"
+          fi
+          if grep -q '^CONFIG_MODVERSIONS=y$' "$OUT/.config"; then
+            EXPECTED_VM="$EXPECTED_VM modversions"
+          fi
+          EXPECTED_VM="$EXPECTED_VM aarch64"
+          echo "expected: $EXPECTED_VM"
+          echo "module:   $VM"
+          test "$VM" = "$EXPECTED_VM" || {
+            echo "vermagic mismatch" >&2
+            exit 1
+          }
+
+          strings "$KO" | grep -E '^(vermagic|license|name)=' | tee "$GITHUB_WORKSPACE/artifact/ko.txt"
+          cp "$KO" "$GITHUB_WORKSPACE/artifact/android16-6.12_arm64_fgetpriority.ko"
+
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ko-6.12.69
+          path: artifact/
+          if-no-files-found: error
+
+  package:
+    name: Package 6.12.69 ZIP
+    needs: kernel
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Host tests
+        run: sh tests/run_host_tests.sh
+
+      - name: Download ko
+        uses: actions/download-artifact@v8
+        with:
+          name: ko-6.12.69
+          path: module/ko
+
+      - name: Set up Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+
+      - name: Build static fgpctl
+        run: |
+          set -eux
+          python3 tools/fgpctl/build.py --ndk "${{ steps.ndk.outputs.ndk-path }}"
+          cp tools/fgpctl/fgpctl module/fgpctl
+          chmod 0755 module/fgpctl
+          ls -l module/ko module/fgpctl
+
+      - name: Package module ZIP
+        run: |
+          set -eux
+          KVER="$(cat module/ko/kver 2>/dev/null || echo 6.12.69)"
+          KVER="${KVER:-6.12.69}"
+          TAG="_${KVER}${KERNEL_LOCALVERSION}"
+          python3 tools/package_module.py --kmi android16-6.12 --tag "$TAG"
+          ZIP="$(ls -1 dist/fgetpriority_*${TAG}.zip)"
+          cat "$ZIP.sha256"
+          unzip -l "$ZIP"
+
+      - name: Upload ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: fgetpriority-6.12.69
+          path: |
+            dist/fgetpriority_*.zip
+            dist/fgetpriority_*.zip.sha256
+          if-no-files-found: error

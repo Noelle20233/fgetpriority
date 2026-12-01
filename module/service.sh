@@ -1,17 +1,20 @@
 #!/system/bin/sh
-PATH=/data/adb/ksu/bin:$PATH
 MODDIR=${0%/*}
-KO="$MODDIR/ko/fgetpriority.ko"
+. "$MODDIR/load.sh"
 
-kptr_set=$(cat /proc/sys/kernel/kptr_restrict)
-echo 1 > /proc/sys/kernel/kptr_restrict
-addr=$(grep " kallsyms_lookup_name$" /proc/kallsyms | awk {'print "0x"$1'})
-echo $kptr_set > /proc/sys/kernel/kptr_restrict
+mkdir -p "$FGP_STORE" 2>/dev/null
+chmod 700 "$FGP_STORE" 2>/dev/null
 
-if lsmod | grep -q fgetpriority; then
-	rmmod "$KO"
+if [ -e "$FGP_STORE/disable_load" ]; then
+	fgp_log "service: disabled by marker, watcher not started"
+	exit 0
 fi
 
-if ! insmod "$KO" kallsyms_lookup_name_fn="$addr" ; then
-	ksud insmod "$KO" kallsyms_lookup_name_fn="$addr"
+# post-fs-data normally did this already; repeat in case the kernel was not
+# ready for module loading that early.
+fgp_load
+fgp_apply
+
+if [ -x "$MODDIR/watcher.sh" ]; then
+	sh "$MODDIR/watcher.sh" >>"$FGP_STORE/watch.log" 2>&1 &
 fi

@@ -288,6 +288,7 @@ __weak long copy_from_kernel_nofault(void *dst, const void *src, size_t size)
 
 #include "arch.h"
 #include "arm64_branch_patch.h"
+#include "rules.h"
 #include "routine.h"
 #include "routine_kp.c"
 #include "routine_raw.c"
@@ -301,17 +302,30 @@ static int __init fgetpriority_init(void)
 	if (err)
 		return err;
 #endif
-	int ret = getpriority_hook_init();
-	pr_info("init: ret: %d\n", ret);
-	if (!ret)
-		goto done;
+	int ret = fgp_rules_init();
+	if (ret) {
+		pr_info("init: rule interface failed: %d\n", ret);
+		return ret;
+	}
 
+	ret = getpriority_hook_init();
+	pr_info("init: raw ret: %d\n", ret);
+	if (!ret) {
+		fgp_set_hook_mode(FGP_HOOK_RAW);
+		goto done;
+	}
+
+	/* Undo a partially applied raw patch set before the kprobe fallback. */
+	getpriority_hook_exit();
 	pr_info("init: raw branch patching fail! falling back to kprobes!\n");
 	ret = getpriority_kp_init();
-	if (!ret)
+	if (!ret) {
+		fgp_set_hook_mode(FGP_HOOK_KPROBE);
 		goto done;
+	}
 
 	pr_info("init: kp fallback failed! ret: %d\n", ret);
+	fgp_rules_exit();
 	return ret;
 
 done:;
@@ -319,8 +333,9 @@ done:;
 	mod_kobj_parent_backup = THIS_MODULE->mkobj.kobj.parent;
 	kobject_del(&THIS_MODULE->mkobj.kobj);
 #endif
-	pr_info("init: ok!\n");
-	return ret;
+	pr_info("init: ok, hook %s!\n",
+		fgp_hook_name(READ_ONCE(fgp_hook_mode)));
+	return 0;
 }
 
 static void __exit fgetpriority_exit(void)
@@ -328,15 +343,14 @@ static void __exit fgetpriority_exit(void)
 #ifdef MODULE
 	int ret = kobject_add(&THIS_MODULE->mkobj.kobj, mod_kobj_parent_backup, "%s", THIS_MODULE->name);
 	pr_info("kobject_add ret: %d\n", ret);
-	if (ret)
-		panic("kobj add failed!\n");
 
 	int r = getpriority_hook_exit();
 	if (r)
-		pr_info("%s: ret: %d \n", __func__, r);
+		pr_info("%s: raw restore ret: %d \n", __func__, r);
 
 	getpriority_kp_exit();
-	pr_info("exit: ignore rmmod dmesg splat. #notabug\n");
+	fgp_rules_exit();
+	pr_info("exit: rules cleared, hooks restored\n");
 	pr_info("exit: Goodbye!\n");
 	return;
 

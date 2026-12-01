@@ -2,9 +2,14 @@ name: Build
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, main ]
     paths:
-      - 'module/module.prop'
+      - 'module/**'
+      - 'kernel/**'
+      - 'include/**'
+      - 'tools/**'
+      - 'tests/**'
+      - '.github/workflows/build.yaml'
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
@@ -74,6 +79,21 @@ jobs:
           pattern: "*_arm64_fgetpriority.ko"
           path: module/ko
           merge-multiple: true
+
+      - name: Host tests
+        run: sh tests/run_host_tests.sh
+
+      - name: Set up Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+
+      - name: Build static fgpctl
+        run: |
+            python3 tools/fgpctl/build.py --ndk "${{ steps.ndk.outputs.ndk-path }}"
+            cp tools/fgpctl/fgpctl module/fgpctl
+            chmod 0755 module/fgpctl
 
       - name: Create module ZIP
         id: zip

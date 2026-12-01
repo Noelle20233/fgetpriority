@@ -1,0 +1,120 @@
+#!/system/bin/sh
+# Sourced by post-fs-data.sh, service.sh and watcher.sh. Never exits the caller.
+
+FGP_STORE=/data/adb/fgetpriority
+FGP_CONTRACT=/data/adb/cq_uid_seccomp/lkm-rules
+FGP_DEVICE=/dev/fgetpriority
+FGP_CTL="$MODDIR/fgpctl"
+FGP_KO="$MODDIR/ko/fgetpriority.ko"
+FGP_LOG="$FGP_STORE/load.log"
+PATH=/data/adb/ksu/bin:$PATH
+
+fgp_log() {
+	mkdir -p "$FGP_STORE" 2>/dev/null
+	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || printf '?')" "$*" >>"$FGP_LOG" 2>/dev/null
+}
+
+fgp_loaded() {
+	grep -q '^fgetpriority ' /proc/modules 2>/dev/null
+}
+
+fgp_load() {
+	if [ -e "$FGP_STORE/disable_load" ]; then
+		fgp_log "disabled by $FGP_STORE/disable_load"
+		return 1
+	fi
+	if fgp_loaded; then
+		return 0
+	fi
+	if [ ! -f "$FGP_KO" ]; then
+		fgp_log "missing $FGP_KO"
+		return 1
+	fi
+
+	old_restrict=$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null)
+	if [ -n "$old_restrict" ]; then
+		echo 1 >/proc/sys/kernel/kptr_restrict 2>/dev/null
+	fi
+	addr=$(grep ' kallsyms_lookup_name$' /proc/kallsyms 2>/dev/null | head -n 1 | awk '{print "0x"$1}')
+	if [ -n "$old_restrict" ]; then
+		echo "$old_restrict" >/proc/sys/kernel/kptr_restrict 2>/dev/null
+	fi
+
+	set -- insmod "$FGP_KO"
+	[ -z "$addr" ] || set -- "$@" kallsyms_lookup_name_fn="$addr"
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 30 "$@" >>"$FGP_LOG" 2>&1 || true
+	else
+		"$@" >>"$FGP_LOG" 2>&1 || true
+	fi
+	if ! fgp_loaded && command -v ksud >/dev/null 2>&1; then
+		set -- ksud insmod "$FGP_KO"
+		[ -z "$addr" ] || set -- "$@" kallsyms_lookup_name_fn="$addr"
+		if command -v timeout >/dev/null 2>&1; then
+			timeout 30 "$@" >>"$FGP_LOG" 2>&1 || true
+		else
+			"$@" >>"$FGP_LOG" 2>&1 || true
+		fi
+	fi
+
+	if fgp_loaded; then
+		fgp_log "loaded ${addr:-without kallsyms address}"
+		return 0
+	fi
+	fgp_log "load failed (see dmesg for fgetpriority)"
+	return 1
+}
+
+# The kernel replaces the table atomically. On any parse/ioctl error the old
+# table stays live, so this function can return non-zero without changing state.
+fgp_push_file() {
+	path=$1
+	[ -f "$path" ] || return 1
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 20 "$FGP_CTL" --load "$path" --device "$FGP_DEVICE" >>"$FGP_LOG" 2>&1
+	else
+		"$FGP_CTL" --load "$path" --device "$FGP_DEVICE" >>"$FGP_LOG" 2>&1
+	fi
+}
+
+fgp_apply() {
+	if [ -e "$FGP_STORE/disable_load" ]; then
+		fgp_log "not applying: disabled"
+		return 1
+	fi
+	if ! fgp_loaded; then
+		fgp_log "not applying: module not loaded"
+		return 1
+	fi
+	if [ ! -x "$FGP_CTL" ]; then
+		fgp_log "missing $FGP_CTL"
+		return 1
+	fi
+	if [ ! -e "$FGP_DEVICE" ]; then
+		fgp_log "missing $FGP_DEVICE"
+		return 1
+	fi
+
+	if [ -f "$FGP_CONTRACT" ]; then
+		fgp_push_file "$FGP_CONTRACT" || {
+			fgp_log "push failed: $FGP_CONTRACT (old rules kept)"
+			return 1
+		}
+		cp -f "$FGP_CONTRACT" "$FGP_STORE/.rules.new" 2>/dev/null &&
+			chmod 600 "$FGP_STORE/.rules.new" 2>/dev/null &&
+			mv -f "$FGP_STORE/.rules.new" "$FGP_STORE/rules" 2>/dev/null
+	elif [ -f "$FGP_STORE/rules" ]; then
+		fgp_push_file "$FGP_STORE/rules" || {
+			fgp_log "push failed: $FGP_STORE/rules (old rules kept)"
+			return 1
+		}
+	else
+		"$FGP_CTL" --clear --device "$FGP_DEVICE" >>"$FGP_LOG" 2>&1 || {
+			fgp_log "clear failed"
+			return 1
+		}
+	fi
+
+	"$FGP_CTL" --status --device "$FGP_DEVICE" >>"$FGP_LOG" 2>&1
+	return 0
+}
