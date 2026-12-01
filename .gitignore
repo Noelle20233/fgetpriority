@@ -1,6 +1,8 @@
 ko/
 *.zip
 tools/fgpctl/fgpctl
+tools/hma-sync/fgp-hma
+module/fgp-hma
 tools/fgpctl/*.o
 tests/*.o
 tests/test_match

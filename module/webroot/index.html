@@ -27,16 +27,19 @@
       <div class="row">
         <h2>规则</h2>
         <span id="contract" class="muted"></span>
+        <span id="hma" class="muted"></span>
       </div>
       <p class="hint">
         每行 <code>callerAppId targetAppId</code>；target 可为 <code>*</code>。
         只接受 10000–19999 的应用 ID；空表表示不隐藏。
+        “HMA-OSS 同步”直接读取 HMA 配置生成规则。
       </p>
       <textarea id="rulesText" spellcheck="false" autocomplete="off"
         placeholder="10123 10124&#10;10125 *"></textarea>
       <div class="actions">
         <button id="apply" class="primary">应用手动规则</button>
-        <button id="loadContract">从 HMA 契约加载</button>
+        <button id="syncHma">从 HMA-OSS 同步</button>
+        <button id="loadContract">从契约文件加载</button>
         <button id="clear" class="danger">清空</button>
         <button id="reload">重新加载 LKM</button>
         <button id="refresh">刷新</button>

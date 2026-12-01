@@ -1,6 +1,6 @@
 id=fgetpriority
 name=fgetpriority
-version=v0.1.1
-versionCode=11
+version=v0.1.2
+versionCode=12
 author=xx, frknkrc44
-description=Per-caller getpriority/ioprio hiding (GPL-2.0-only); WebUI, empty rules hide nothing.
+description=Per-caller getpriority/ioprio hiding (GPL-2.0-only); WebUI + HMA-OSS sync; empty rules hide nothing.

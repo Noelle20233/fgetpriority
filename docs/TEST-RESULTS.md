@@ -44,6 +44,8 @@ remain to be tested; the installed module had no rule set.
   - `test_parse: ok` (empty, comments, wildcard, duplicates, invalid range,
     self pair, trailing token).
   - `test_abi: ok` (pair/header sizes and ioctl command size fields).
+  - `test_hma: ok` (extra list, template, preset cache, whitelist/opposite,
+    critical/system skips, missing config, status).
 - `sync-tool` fixture: `com.caller` (10123) hiding `com.target` (10124)
   produced `10123 10124` in `lkm-rules`; an empty HMA scope produced a 0-byte
   `lkm-rules` (which `fgpctl --load` maps to CLEAR_RULES).

@@ -6,6 +6,8 @@ FGP_CONTRACT=${FGP_CONTRACT:-/data/adb/cq_uid_seccomp/lkm-rules}
 FGP_DEVICE=${FGP_DEVICE:-/dev/fgetpriority}
 FGP_CTL=${FGP_CTL:-$MODDIR/fgpctl}
 FGP_KO=${FGP_KO:-$MODDIR/ko/fgetpriority.ko}
+FGP_HMA=${FGP_HMA:-$MODDIR/fgp-hma}
+FGP_HMA_RULES=${FGP_HMA_RULES:-$FGP_STORE/hma.rules}
 FGP_LOG=${FGP_LOG:-$FGP_STORE/load.log}
 FGP_MODULES=${FGP_MODULES:-/proc/modules}
 PATH=/data/adb/ksu/bin:$PATH
@@ -19,13 +21,37 @@ fgp_loaded() {
 	grep -q '^fgetpriority ' "$FGP_MODULES" 2>/dev/null
 }
 
-# manual: use /data/adb/fgetpriority/rules; contract: prefer cq_uid_seccomp's
-# lkm-rules. Without a marker, a present contract wins; otherwise manual.
+# Newest HMA-OSS config directory; empty when HMA-OSS has not written one.
+fgp_find_hma_config() {
+	best=
+	best_time=-1
+	for dir in /data/misc/hide_my_applist* /data/system/hide_my_applist*; do
+		[ -f "$dir/config.json" ] || continue
+		when=$(stat -c %Y "$dir/config.json" 2>/dev/null || printf '0')
+		if [ "$when" -gt "$best_time" ]; then
+			best="$dir/config.json"
+			best_time=$when
+		fi
+	done
+	[ -n "$best" ] && printf '%s\n' "$best"
+}
+
+# manual: local rules file; hma: fgp-hma expansion of HMA-OSS; contract:
+# cq_uid_seccomp's lkm-rules. Without a marker, prefer a live HMA config, then
+# the contract, then manual.
 fgp_source_mode() {
 	value=$(head -n 1 "$FGP_STORE/source" 2>/dev/null | tr -d '\r')
 	case "$value" in
-		manual|contract) printf '%s\n' "$value" ;;
-		*) [ -f "$FGP_CONTRACT" ] && printf 'contract\n' || printf 'manual\n' ;;
+		manual|hma|contract) printf '%s\n' "$value" ;;
+		*)
+			if [ -n "$(fgp_find_hma_config)" ]; then
+				printf 'hma\n'
+			elif [ -f "$FGP_CONTRACT" ]; then
+				printf 'contract\n'
+			else
+				printf 'manual\n'
+			fi
+			;;
 	esac
 }
 
@@ -88,6 +114,14 @@ fgp_push_file() {
 	fi
 }
 
+fgp_hma_sync() {
+	[ -x "$FGP_HMA" ] || {
+		fgp_log "missing $FGP_HMA"
+		return 1
+	}
+	"$FGP_HMA" "$@" --out "$FGP_HMA_RULES" >>"$FGP_LOG" 2>&1
+}
+
 fgp_apply() {
 	if [ -e "$FGP_STORE/disable_load" ]; then
 		fgp_log "not applying: disabled"
@@ -107,7 +141,19 @@ fgp_apply() {
 	fi
 
 	mode=$(fgp_source_mode)
-	if [ "$mode" = manual ]; then
+	if [ "$mode" = hma ]; then
+		if [ -f "$FGP_HMA_RULES" ]; then
+			fgp_push_file "$FGP_HMA_RULES" || {
+				fgp_log "push failed: $FGP_HMA_RULES (old rules kept)"
+				return 1
+			}
+		else
+			"$FGP_CTL" --clear --device "$FGP_DEVICE" >>"$FGP_LOG" 2>&1 || {
+				fgp_log "clear failed"
+				return 1
+			}
+		fi
+	elif [ "$mode" = manual ]; then
 		if [ -f "$FGP_STORE/rules" ]; then
 			fgp_push_file "$FGP_STORE/rules" || {
 				fgp_log "push failed: $FGP_STORE/rules (old rules kept)"

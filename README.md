@@ -21,7 +21,7 @@ fallback.
 
 ## Install
 
-1. Build or obtain `fgetpriority_v0.1.1.zip` for your KMI.
+1. Build or obtain `fgetpriority_v0.1.2.zip` for your KMI.
 2. Install it with KernelSU Next and reboot.
 3. Check:
 
@@ -51,9 +51,18 @@ su -c '/data/adb/modules/fgetpriority/fgpctl --status'
 su -c '/data/adb/modules/fgetpriority/fgpctl --clear'
 ```
 
-When the module is installed, prefer the HMA-OSS contract file. `cq_uid_seccomp`
-writes `/data/adb/cq_uid_seccomp/lkm-rules` after expanding its HMA rules; this
-module's watcher pushes it. Only app ids travel through the file.
+When the module is installed, HMA-OSS can be used directly: `fgp-hma` reads the
+HMA-OSS `config.json`, templates, optional `preset_cache_v2.json` and
+`/data/system/packages.list`, then writes `/data/adb/fgetpriority/hma.rules`
+and pushes it. `hma-watch.sh` repeats this when HMA config, preset cache or the
+package list changes while the selected source is `hma`. The older
+`cq_uid_seccomp` contract at `/data/adb/cq_uid_seccomp/lkm-rules` remains an
+alternative source.
+
+`fgp-hma` is a runtime reader and does not embed HMA-OSS preset tables or other
+AGPL data. HMA presets whose exact half is only in HMA's code are not in
+`preset_cache_v2.json`; those are reported as `preset_not_in_cache` and can
+under-hide. Use the `cq_uid_seccomp` contract if full preset parity is needed.
 
 ## WebUI
 
@@ -62,27 +71,32 @@ rule/wildcard counts, generation, last error and vermagic, and provides:
 
 - a textarea for `callerAppId targetAppId` rules;
 - **应用手动规则** — applies the textarea and switches the source to manual;
-- **从 HMA 契约加载** — loads `/data/adb/cq_uid_seccomp/lkm-rules` and switches
+- **从 HMA-OSS 同步** — runs `fgp-hma`, applies the generated rules and switches
+  the source to `hma`;
+- **从契约文件加载** — loads `/data/adb/cq_uid_seccomp/lkm-rules` and switches
   the source to that contract;
 - **清空** — clears the kernel table (manual empty source);
 - **重新加载 LKM** — retries loading the module and applying the selected source.
 
-The selected source is stored in `/data/adb/fgetpriority/source` (`manual` or
-`contract`), so a later HMA sync does not silently overwrite manual rules.
-If the page says "未加载", check `/data/adb/fgetpriority/load.log` and dmesg.
-The WebUI backend is `module/webui.sh`; it uses the same `fgpctl` rules
+The selected source is stored in `/data/adb/fgetpriority/source` (`manual`,
+`hma` or `contract`), so a later HMA sync does not silently overwrite manual
+rules. If the page says "未加载", check `/data/adb/fgetpriority/load.log` and
+dmesg. The WebUI backend is `module/webui.sh`; it uses the same `fgpctl` rules
 validation and never replaces a valid table with an invalid one.
 
 ## Boot and updates
 
 - `post-fs-data.sh` loads the LKM and applies the last known rules before apps
   start. It does not need `pm` or the package database.
-- `service.sh` retries the load, applies again and starts `watcher.sh`.
-- The watcher polls the contract every 20 seconds and reapplies on change.
+- `service.sh` retries the load, applies again, regenerates HMA rules when
+  `fgp-hma` and an HMA config are present, and starts `watcher.sh` and
+  `hma-watch.sh`.
+- `watcher.sh` follows the selected source; `hma-watch.sh` regenerates
+  `hma.rules` when the HMA config, preset cache or package list changes.
 - A failed load or a bad rule file never changes the previous kernel table.
-- If the contract is absent and `cq_uid_seccomp` is absent/disabled, the
+- If a contract/expansion is absent and its producer is absent/disabled, the
   persisted table is cleared on the first watcher poll; otherwise it waits 60
-  seconds for the producer to create the contract.
+  seconds for the producer to create it.
 
 ## Disable and rollback
 
@@ -155,7 +169,7 @@ builds a ko for a `6.12.69-android16-6` kernel without a local toolchain:
   tree was built, then builds the fgetpriority module against that tree;
 - rejects the artifact unless its vermagic starts with
   `6.12.69-android16-6`;
-- builds `fgpctl` and uploads a tagged ZIP artifact.
+- builds `fgpctl`, `fgp-hma` and uploads a tagged ZIP artifact.
 
 Run it from **Actions → Build 6.12.69 (android16-6) → Run workflow**. Inputs:
 
@@ -170,9 +184,11 @@ different CRCs even on the same source tag.
 
 ## Licensing
 
-Kernel module, `fgpctl`, headers and tests are GPL-2.0-only. Do not copy
-Apache-2.0 module-one source or AGPL-3.0 HMA-OSS preset data into this tree.
-The only integration is the plain app-id text file described above.
+Kernel module, `fgpctl`, `fgp-hma`, headers and tests are GPL-2.0-only.
+`fgp-hma` reads HMA-OSS's runtime config, preset cache and package list; it does
+not embed HMA-OSS preset tables or copy Apache-2.0 module-one source. The
+`cq_uid_seccomp` integration remains the plain app-id text contract described
+above.
 
 ## Credits
 

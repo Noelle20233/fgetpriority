@@ -45,16 +45,23 @@ status_json() {
 	fgp_loaded && loaded=true
 	contract=false
 	[ -f "$FGP_CONTRACT" ] && contract=true
+	hma_config=$(fgp_find_hma_config)
+	hma=false
+	[ -n "$hma_config" ] && hma=true
 	source=$(fgp_source_mode)
 	text64=
-	[ -f "$RULES" ] && text64=$(b64_file "$RULES")
+	active_file="$RULES"
+	[ "$source" = hma ] && active_file="$FGP_HMA_RULES"
+	[ -f "$active_file" ] && text64=$(b64_file "$active_file")
 
 	printf '{"ok":true,"loaded":%s,"hook":"%s","rules":%s,"wildcards":%s,' \
 		"$loaded" "$hook" "$rules" "$wildcards"
 	printf '"generation":%s,"last_error":%s,"vermagic":"%s",' \
 		"$generation" "$last_error" "$vermagic"
-	printf '"source":"%s","contract":%s,"contractPath":"%s","textB64":"%s"}\n' \
-		"$source" "$contract" "$FGP_CONTRACT" "$text64"
+	printf '"source":"%s","contract":%s,"contractPath":"%s",' \
+		"$source" "$contract" "$FGP_CONTRACT"
+	printf '"hmaConfig":%s,"hmaConfigPath":"%s","textB64":"%s"}\n' \
+		"$hma" "$hma_config" "$text64"
 }
 
 need_loaded() {
@@ -152,6 +159,25 @@ case "${1:-status}" in
 		rm -f "$ERR"
 		status_json
 		;;
+	hma)
+		[ -x "$FGP_HMA" ] || {
+			echo "missing $FGP_HMA" >&2
+			exit 2
+		}
+		"$FGP_HMA" --out "$FGP_HMA_RULES" >"$FGP_STORE/.hma.report" 2>"$ERR" || {
+			cat "$ERR" >&2
+			exit 4
+		}
+		need_loaded
+		"$FGP_CTL" --load "$FGP_HMA_RULES" --device "$FGP_DEVICE" >/dev/null 2>"$ERR" || {
+			cat "$ERR" >&2
+			exit 5
+		}
+		printf 'hma\n' >"$SOURCE"
+		chmod 600 "$SOURCE" 2>/dev/null
+		rm -f "$ERR"
+		status_json
+		;;
 	reload)
 		fgp_load || {
 			echo "insmod failed; see $FGP_LOG" >&2
@@ -164,7 +190,7 @@ case "${1:-status}" in
 		status_json
 		;;
 	*)
-		echo "usage: webui.sh status|set BASE64|clear|contract|reload" >&2
+		echo "usage: webui.sh status|set BASE64|clear|contract|hma|reload" >&2
 		exit 2
 		;;
 esac

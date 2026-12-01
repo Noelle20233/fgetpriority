@@ -109,7 +109,7 @@ function show(message, kind) {
 
 function setBusy(value) {
   busy = value;
-  for (const id of ["apply", "loadContract", "clear", "reload", "refresh"]) {
+  for (const id of ["apply", "syncHma", "loadContract", "clear", "reload", "refresh"]) {
     const button = $(id);
     if (!button) continue;
     button.disabled = value;
@@ -127,9 +127,11 @@ function render(data, keepText) {
   $("rules").textContent = data.rules ?? "-";
   $("wildcards").textContent = data.wildcards ?? "-";
   $("hook").textContent = data.hook || "-";
-  $("source").textContent = data.source === "contract" ? "HMA 契约" : "手动";
+  $("source").textContent = data.source === "contract" ? "契约" : data.source === "hma" ? "HMA-OSS" : "手动";
   $("contract").textContent = data.contract ? "契约可用" : "契约不存在";
   $("contract").title = data.contractPath || "";
+  $("hma").textContent = data.hmaConfig ? "HMA 配置可用" : "HMA 配置未找到";
+  $("hma").title = data.hmaConfigPath || "";
   $("vermagic").textContent = data.vermagic || "-";
   $("generation").textContent = data.generation ?? "-";
   $("lastError").textContent = data.last_error ?? "-";
@@ -140,6 +142,7 @@ function render(data, keepText) {
 
   const contractButton = $("loadContract");
   contractButton.disabled = busy || !loaded || !data.contract;
+  $("syncHma").disabled = busy || !loaded || !data.hmaConfig;
   $("apply").disabled = busy || !loaded;
   $("clear").disabled = busy;
   $("reload").disabled = busy;
@@ -186,7 +189,11 @@ function bind() {
   });
 
   $("loadContract").addEventListener("click", () => {
-    run("contract", "", "已从 HMA 契约加载");
+    run("contract", "", "已从契约文件加载");
+  });
+
+  $("syncHma").addEventListener("click", () => {
+    run("hma", "", "已从 HMA-OSS 同步");
   });
 
   $("clear").addEventListener("click", () => {

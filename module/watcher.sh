@@ -27,9 +27,16 @@ while [ -d "$MODDIR" ]; do
 		break
 	fi
 
-	if [ "$(fgp_source_mode)" = manual ]; then
+	mode=$(fgp_source_mode)
+	if [ "$mode" = manual ]; then
 		if [ -f "$FGP_STORE/rules" ]; then
 			target="$FGP_STORE/rules"
+		else
+			target=
+		fi
+	elif [ "$mode" = hma ]; then
+		if [ -f "$FGP_HMA_RULES" ]; then
+			target="$FGP_HMA_RULES"
 		else
 			target=
 		fi
@@ -50,7 +57,7 @@ while [ -d "$MODDIR" ]; do
 				last=$signature
 			fi
 		fi
-	elif [ "$(fgp_source_mode)" = manual ]; then
+	elif [ "$mode" = manual ]; then
 		# Manual mode with no rules file means "hide nothing"; clear once.
 		if [ "$last" != "manual-empty" ]; then
 			if fgp_loaded && [ -x "$FGP_CTL" ]; then
@@ -58,6 +65,15 @@ while [ -d "$MODDIR" ]; do
 				fgp_log "watcher: manual mode has no rules, cleared"
 			fi
 			last=manual-empty
+		fi
+	elif [ "$mode" = hma ]; then
+		# No expansion yet; hma-watch.sh will create it after boot.
+		if [ "$last" != "hma-empty" ]; then
+			if fgp_loaded && [ -x "$FGP_CTL" ]; then
+				"$FGP_CTL" --clear --device "$FGP_DEVICE" >>"$FGP_LOG" 2>&1
+				fgp_log "watcher: no HMA expansion yet, cleared"
+			fi
+			last=hma-empty
 		fi
 	else
 		missing=$((missing + 1))

@@ -245,13 +245,15 @@ jobs:
         with:
           ndk-version: r27c
 
-      - name: Build static fgpctl
+      - name: Build static helpers
         run: |
           set -eux
           python3 tools/fgpctl/build.py --ndk "${{ steps.ndk.outputs.ndk-path }}"
+          python3 tools/hma-sync/build.py --ndk "${{ steps.ndk.outputs.ndk-path }}"
           cp tools/fgpctl/fgpctl module/fgpctl
-          chmod 0755 module/fgpctl
-          ls -l module/ko module/fgpctl
+          cp tools/hma-sync/fgp-hma module/fgp-hma
+          chmod 0755 module/fgpctl module/fgp-hma
+          ls -l module/ko module/fgpctl module/fgp-hma
 
       - name: Package module ZIP
         run: |

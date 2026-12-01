@@ -74,5 +74,10 @@ if [ -f "$MODPATH/fgpctl" ]; then
 else
   ui_print "! fgpctl is missing; the kernel may load but rules cannot be pushed"
 fi
+if [ -f "$MODPATH/fgp-hma" ]; then
+  chmod 0755 "$MODPATH/fgp-hma"
+else
+  ui_print "! fgp-hma is missing; HMA-OSS sync is unavailable"
+fi
 ui_print "- Kernel: $(uname -r)"
 ui_print "  The kernel only admits a matching KMI/vermagic; see README for rebuilding."

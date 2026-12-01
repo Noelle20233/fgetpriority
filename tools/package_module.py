@@ -62,13 +62,15 @@ def main():
 
     ko = Path(args.ko) if args.ko else MODULE / 'ko' / f'{args.kmi}_arm64_fgetpriority.ko'
     ctl = MODULE / 'fgpctl'
+    hma = MODULE / 'fgp-hma'
     prop = MODULE / 'module.prop'
-    for path in (ko, ctl, prop):
+    for path in (ko, ctl, hma, prop):
         if not path.is_file():
             fail(f'missing {path}')
 
     check_arm64(ko, 'ko')
     check_arm64(ctl, 'fgpctl')
+    check_arm64(hma, 'fgp-hma')
 
     version = ''
     for line in text_bytes(prop.read_bytes()).decode('utf-8').splitlines():
@@ -86,13 +88,14 @@ def main():
         (stage / 'ko').mkdir(parents=True)
         text_files = []
         for name in ('module.prop', 'load.sh', 'post-fs-data.sh', 'service.sh',
-                     'watcher.sh', 'uninstall.sh', 'customize.sh', 'webui.sh'):
+                     'watcher.sh', 'hma-watch.sh', 'uninstall.sh', 'customize.sh', 'webui.sh'):
             src = MODULE / name
             if not src.is_file():
                 fail(f'missing {src}')
             (stage / name).write_bytes(text_bytes(src.read_bytes()))
             text_files.append(name)
         (stage / 'fgpctl').write_bytes(ctl.read_bytes())
+        (stage / 'fgp-hma').write_bytes(hma.read_bytes())
         (stage / 'ko' / ko.name).write_bytes(ko.read_bytes())
         (stage / 'LICENSE').write_bytes((ROOT / 'LICENSE').read_bytes())
         (stage / 'README.md').write_bytes(text_bytes((ROOT / 'README.md').read_bytes()))
@@ -118,6 +121,8 @@ def main():
                 mode = 0o755 if name.endswith('.sh') else 0o644
                 add(zf, name, (stage / name).read_bytes(), (stat.S_IFREG | mode))
             add(zf, 'fgpctl', (stage / 'fgpctl').read_bytes(),
+                (stat.S_IFREG | 0o755))
+            add(zf, 'fgp-hma', (stage / 'fgp-hma').read_bytes(),
                 (stat.S_IFREG | 0o755))
             add(zf, 'ko/' + ko.name, (stage / 'ko' / ko.name).read_bytes(),
                 (stat.S_IFREG | 0o644))
