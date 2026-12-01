@@ -1,12 +1,13 @@
 #!/system/bin/sh
 # Sourced by post-fs-data.sh, service.sh and watcher.sh. Never exits the caller.
 
-FGP_STORE=/data/adb/fgetpriority
-FGP_CONTRACT=/data/adb/cq_uid_seccomp/lkm-rules
-FGP_DEVICE=/dev/fgetpriority
-FGP_CTL="$MODDIR/fgpctl"
-FGP_KO="$MODDIR/ko/fgetpriority.ko"
-FGP_LOG="$FGP_STORE/load.log"
+FGP_STORE=${FGP_STORE:-/data/adb/fgetpriority}
+FGP_CONTRACT=${FGP_CONTRACT:-/data/adb/cq_uid_seccomp/lkm-rules}
+FGP_DEVICE=${FGP_DEVICE:-/dev/fgetpriority}
+FGP_CTL=${FGP_CTL:-$MODDIR/fgpctl}
+FGP_KO=${FGP_KO:-$MODDIR/ko/fgetpriority.ko}
+FGP_LOG=${FGP_LOG:-$FGP_STORE/load.log}
+FGP_MODULES=${FGP_MODULES:-/proc/modules}
 PATH=/data/adb/ksu/bin:$PATH
 
 fgp_log() {
@@ -15,7 +16,17 @@ fgp_log() {
 }
 
 fgp_loaded() {
-	grep -q '^fgetpriority ' /proc/modules 2>/dev/null
+	grep -q '^fgetpriority ' "$FGP_MODULES" 2>/dev/null
+}
+
+# manual: use /data/adb/fgetpriority/rules; contract: prefer cq_uid_seccomp's
+# lkm-rules. Without a marker, a present contract wins; otherwise manual.
+fgp_source_mode() {
+	value=$(head -n 1 "$FGP_STORE/source" 2>/dev/null | tr -d '\r')
+	case "$value" in
+		manual|contract) printf '%s\n' "$value" ;;
+		*) [ -f "$FGP_CONTRACT" ] && printf 'contract\n' || printf 'manual\n' ;;
+	esac
 }
 
 fgp_load() {
@@ -95,7 +106,20 @@ fgp_apply() {
 		return 1
 	fi
 
-	if [ -f "$FGP_CONTRACT" ]; then
+	mode=$(fgp_source_mode)
+	if [ "$mode" = manual ]; then
+		if [ -f "$FGP_STORE/rules" ]; then
+			fgp_push_file "$FGP_STORE/rules" || {
+				fgp_log "push failed: $FGP_STORE/rules (old rules kept)"
+				return 1
+			}
+		else
+			"$FGP_CTL" --clear --device "$FGP_DEVICE" >>"$FGP_LOG" 2>&1 || {
+				fgp_log "clear failed"
+				return 1
+			}
+		fi
+	elif [ -f "$FGP_CONTRACT" ]; then
 		fgp_push_file "$FGP_CONTRACT" || {
 			fgp_log "push failed: $FGP_CONTRACT (old rules kept)"
 			return 1

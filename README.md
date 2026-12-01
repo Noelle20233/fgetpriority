@@ -21,7 +21,7 @@ fallback.
 
 ## Install
 
-1. Build or obtain `fgetpriority_v0.1.0.zip` for your KMI.
+1. Build or obtain `fgetpriority_v0.1.1.zip` for your KMI.
 2. Install it with KernelSU Next and reboot.
 3. Check:
 
@@ -33,6 +33,12 @@ su -c 'cat /proc/fgetpriority/status'
 The kernel only admits a matching vermagic/CRC. This repository's build output
 is `android16-6.12` against `6.12.76-4k`; a vendor `6.12.x` kernel may need its
 own build.
+
+With `CONFIG_MODVERSIONS`, the kernel ignores the vermagic release token when
+the module has CRCs and compares only the flags plus symbol CRCs. The
+`6.12.76-4k` ko was observed loading on
+`6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k` with `hook=raw`; rules
+and Duck Detector are still pending. See [docs/TEST-RESULTS.md](docs/TEST-RESULTS.md).
 
 ## Rules
 
@@ -48,6 +54,24 @@ su -c '/data/adb/modules/fgetpriority/fgpctl --clear'
 When the module is installed, prefer the HMA-OSS contract file. `cq_uid_seccomp`
 writes `/data/adb/cq_uid_seccomp/lkm-rules` after expanding its HMA rules; this
 module's watcher pushes it. Only app ids travel through the file.
+
+## WebUI
+
+Open the module's WebUI in KernelSU Next. It shows the loaded state, hook mode,
+rule/wildcard counts, generation, last error and vermagic, and provides:
+
+- a textarea for `callerAppId targetAppId` rules;
+- **应用手动规则** — applies the textarea and switches the source to manual;
+- **从 HMA 契约加载** — loads `/data/adb/cq_uid_seccomp/lkm-rules` and switches
+  the source to that contract;
+- **清空** — clears the kernel table (manual empty source);
+- **重新加载 LKM** — retries loading the module and applying the selected source.
+
+The selected source is stored in `/data/adb/fgetpriority/source` (`manual` or
+`contract`), so a later HMA sync does not silently overwrite manual rules.
+If the page says "未加载", check `/data/adb/fgetpriority/load.log` and dmesg.
+The WebUI backend is `module/webui.sh`; it uses the same `fgpctl` rules
+validation and never replaces a valid table with an invalid one.
 
 ## Boot and updates
 

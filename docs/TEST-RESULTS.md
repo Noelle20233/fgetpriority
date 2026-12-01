@@ -1,6 +1,6 @@
 # Test record
 
-Date: 2026-12-01
+Date: 2026-12-02
 
 ## Environment
 
@@ -8,9 +8,29 @@ Date: 2026-12-01
 - Kernel build: DDK `android16-6.12` tree, clang `r536225`, kern `6.12.76-4k`, with
   `CONFIG_MODVERSIONS=y`, `CONFIG_KALLSYMS_ALL=y`, `CONFIG_KPROBES=y`,
   `CONFIG_CFI_CLANG=y`, `CONFIG_SHADOW_CALL_STACK=y`.
-- No Android device was connected (`adb devices` empty). Device-side checks
-  below are **not executed** and must be run on the target before claiming Duck
-  compatibility.
+- Device kernel: `6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k`.
+- The host still has no adb connection; the device evidence below was provided
+  from the target shell.
+
+## Device load evidence
+
+The v0.1.0 ZIP (6.12.76-4k ko) was installed on the 6.12.69 device and loaded:
+
+```text
+fgetpriority 28672 0 - Live 0x0000000000000000 (O)
+abi=1
+hook=raw
+rules=0
+wildcards=0
+generation=2
+last_error=0
+vermagic=6.12.76-4k
+```
+
+Kernel 6.12 `same_magic()` ignores the release token when the module carries
+`__versions` CRCs, so the 6.12.76 release string was accepted; the flags and
+imported symbol CRCs matched. The raw hook is armed. Rules and Duck Detector
+remain to be tested; the installed module had no rule set.
 
 ## Host results
 
@@ -30,6 +50,9 @@ Date: 2026-12-01
 - `control.sh` `validate_lkm_rules`: valid pair/wildcard/empty accepted;
   4-digit caller, self pair and trailing token rejected.
 - `fgpctl` cross-compiles as a static AArch64 Android 33 ELF with NDK r27c.
+- WebUI backend with a fake `fgpctl`/status: status JSON, manual set, contract
+  load and clear all pass; `source` switches between `manual` and `contract`.
+  Device-side WebUI rendering is not yet exercised.
 
 ## Device checklist
 

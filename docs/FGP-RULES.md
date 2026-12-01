@@ -34,6 +34,15 @@ Kernel matching:
 Only app id pairs cross this file boundary. No HMA-OSS presets, package names
 or module-one source is copied into this GPL-2.0-only repository.
 
+The WebUI writes `/data/adb/fgetpriority/source`:
+
+- `manual` — boot and watcher use `/data/adb/fgetpriority/rules`;
+- `contract` — use `/data/adb/cq_uid_seccomp/lkm-rules`.
+
+Without a marker, a present contract is used; otherwise manual rules. Applying
+the WebUI textarea selects `manual`, while **从 HMA 契约加载** selects
+`contract` and copies the contract to the persisted rules file.
+
 `fgetpriority` applies that file from `post-fs-data.sh` before apps start. Its
 watcher reapplies it when the file changes. If the contract is missing at boot,
 the last successful table in `/data/adb/fgetpriority/rules` is used; if the

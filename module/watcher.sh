@@ -27,16 +27,37 @@ while [ -d "$MODDIR" ]; do
 		break
 	fi
 
-	if [ -f "$FGP_CONTRACT" ]; then
+	if [ "$(fgp_source_mode)" = manual ]; then
+		if [ -f "$FGP_STORE/rules" ]; then
+			target="$FGP_STORE/rules"
+		else
+			target=
+		fi
+	elif [ -f "$FGP_CONTRACT" ]; then
+		target="$FGP_CONTRACT"
+	else
+		target=
+	fi
+
+	if [ -n "$target" ]; then
 		missing=0
 		if ! fgp_loaded; then
 			fgp_load && last=
 		fi
-		signature=$(stat -c '%n:%Y:%s' "$FGP_CONTRACT" 2>/dev/null)
+		signature=$(stat -c '%n:%Y:%s' "$target" 2>/dev/null)
 		if [ "$signature" != "$last" ]; then
 			if fgp_apply; then
 				last=$signature
 			fi
+		fi
+	elif [ "$(fgp_source_mode)" = manual ]; then
+		# Manual mode with no rules file means "hide nothing"; clear once.
+		if [ "$last" != "manual-empty" ]; then
+			if fgp_loaded && [ -x "$FGP_CTL" ]; then
+				"$FGP_CTL" --clear --device "$FGP_DEVICE" >>"$FGP_LOG" 2>&1
+				fgp_log "watcher: manual mode has no rules, cleared"
+			fi
+			last=manual-empty
 		fi
 	else
 		missing=$((missing + 1))

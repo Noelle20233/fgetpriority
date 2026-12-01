@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>fgetpriority</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>fgetpriority</h1>
+        <p class="sub">按 caller → target 隐藏 getpriority / ioprio</p>
+      </div>
+      <span id="loaded" class="badge bad">检测中</span>
+    </header>
+
+    <section class="card stats">
+      <div><span>规则</span><strong id="rules">-</strong></div>
+      <div><span>通配</span><strong id="wildcards">-</strong></div>
+      <div><span>Hook</span><strong id="hook">-</strong></div>
+      <div><span>来源</span><strong id="source">-</strong></div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>规则</h2>
+        <span id="contract" class="muted"></span>
+      </div>
+      <p class="hint">
+        每行 <code>callerAppId targetAppId</code>；target 可为 <code>*</code>。
+        只接受 10000–19999 的应用 ID；空表表示不隐藏。
+      </p>
+      <textarea id="rulesText" spellcheck="false" autocomplete="off"
+        placeholder="10123 10124&#10;10125 *"></textarea>
+      <div class="actions">
+        <button id="apply" class="primary">应用手动规则</button>
+        <button id="loadContract">从 HMA 契约加载</button>
+        <button id="clear" class="danger">清空</button>
+        <button id="reload">重新加载 LKM</button>
+        <button id="refresh">刷新</button>
+      </div>
+      <p id="message" class="message" role="status"></p>
+    </section>
+
+    <section class="card meta">
+      <div><span>vermagic</span><code id="vermagic">-</code></div>
+      <div><span>generation</span><code id="generation">-</code></div>
+      <div><span>last_error</span><code id="lastError">-</code></div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

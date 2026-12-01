@@ -86,7 +86,7 @@ def main():
         (stage / 'ko').mkdir(parents=True)
         text_files = []
         for name in ('module.prop', 'load.sh', 'post-fs-data.sh', 'service.sh',
-                     'watcher.sh', 'uninstall.sh', 'customize.sh'):
+                     'watcher.sh', 'uninstall.sh', 'customize.sh', 'webui.sh'):
             src = MODULE / name
             if not src.is_file():
                 fail(f'missing {src}')
@@ -101,10 +101,19 @@ def main():
             text_bytes((ROOT / 'docs/FGP-RULES.md').read_bytes()))
         (stage / 'docs/TEST-RESULTS.md').write_bytes(
             text_bytes((ROOT / 'docs/TEST-RESULTS.md').read_bytes()))
+        (stage / 'webroot').mkdir()
+        webroot_files = []
+        for name in ('index.html', 'app.js', 'style.css'):
+            src = MODULE / 'webroot' / name
+            if not src.is_file():
+                fail(f'missing {src}')
+            (stage / 'webroot' / name).write_bytes(text_bytes(src.read_bytes()))
+            webroot_files.append(name)
 
         with zipfile.ZipFile(zip_path, 'w') as zf:
             add(zf, 'ko/', b'', (stat.S_IFDIR | 0o755))
             add(zf, 'docs/', b'', (stat.S_IFDIR | 0o755))
+            add(zf, 'webroot/', b'', (stat.S_IFDIR | 0o755))
             for name in text_files:
                 mode = 0o755 if name.endswith('.sh') else 0o644
                 add(zf, name, (stage / name).read_bytes(), (stat.S_IFREG | mode))
@@ -122,6 +131,10 @@ def main():
             add(zf, 'docs/TEST-RESULTS.md',
                 (stage / 'docs/TEST-RESULTS.md').read_bytes(),
                 (stat.S_IFREG | 0o644))
+            for name in webroot_files:
+                add(zf, 'webroot/' + name,
+                    (stage / 'webroot' / name).read_bytes(),
+                    (stat.S_IFREG | 0o644))
 
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     sha_path = zip_path.with_suffix(zip_path.suffix + '.sha256')
